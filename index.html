@@ -754,6 +754,11 @@
       padding: 1rem;
     }
 
+    .audio-only-layer.hidden,
+    .autoplay-overlay.hidden {
+      display: none !important;
+    }
+
     .gesture-feedback-pill {
       position: absolute;
       top: 50%;
@@ -3319,42 +3324,52 @@
         document.getElementById('btn-exit-embed')?.remove();
 
         const startSec = Math.max(0, Math.floor(resumeAt || 0));
-        // Evita Error 153 de YouTube (que bloquea iframes en srcdoc/file://):
-        // usa el reproductor embebido 100% sin anuncios de una instancia Invidious viva
+        const isRealWebOrigin = window.location.protocol === 'https:' || window.location.protocol === 'http:';
         const invInstances = YouTubeProvider.getInstances().filter(i => i.type === 'invidious');
         const preferredInv = invInstances.find(i => i.status === 'online' || i.status === 'slow') || invInstances[0];
         const invBase = (preferredInv?.url || 'https://inv.nadeko.net').replace(/\/$/, '');
 
+        const ytNoCookieUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&rel=0&modestbranding=1&hl=es${startSec > 2 ? `&start=${startSec}` : ''}`;
+        const invEmbedUrl = `${invBase}/embed/${encodeURIComponent(videoId)}?autoplay=1&local=true&hl=es${startSec > 2 ? `&t=${startSec}` : ''}`;
+
+        let usingNoCookie = isRealWebOrigin;
         const iframe = document.createElement('iframe');
         iframe.id = 'fallback-embed-frame';
-        iframe.src = `${invBase}/embed/${encodeURIComponent(videoId)}?autoplay=1&local=true&hl=es${startSec > 2 ? `&t=${startSec}` : ''}`;
+        iframe.src = usingNoCookie ? ytNoCookieUrl : invEmbedUrl;
         iframe.className = 'w-full h-full border-0 bg-black';
+        iframe.referrerPolicy = 'strict-origin-when-cross-origin';
         iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
         iframe.allowFullscreen = true;
         stage.appendChild(iframe);
 
-        // Botón discreto para cambiar a otra instancia Invidious o reintentar HTML5 directo
+        // Botón discreto para alternar entre reproductor compatible y servidor Invidious sin anuncios
         let invCycleIdx = Math.max(0, invInstances.findIndex(i => i.url.replace(/\/$/, '') === invBase));
         const retryBtn = document.createElement('button');
         retryBtn.id = 'btn-exit-embed';
         retryBtn.type = 'button';
         retryBtn.className = 'absolute top-2.5 right-2.5 z-30 px-2.5 py-1 rounded-xl bg-black/75 hover:bg-black/90 text-white text-[11px] font-semibold border border-white/20 backdrop-blur transition';
-        retryBtn.textContent = '🔄 Cambiar servidor sin anuncios';
+        retryBtn.textContent = usingNoCookie ? '🔄 Usar Invidious' : '🔄 Cambiar servidor';
         retryBtn.addEventListener('click', () => {
-          if (invInstances.length > 1) {
+          if (usingNoCookie && invInstances.length) {
+            usingNoCookie = false;
+            iframe.src = invEmbedUrl;
+            retryBtn.textContent = '🔄 Cambiar servidor';
+            App.toast(`Cambiado a ${preferredInv?.name || 'Invidious'}`);
+          } else if (invInstances.length > 1) {
             invCycleIdx = (invCycleIdx + 1) % invInstances.length;
             const nextBase = invInstances[invCycleIdx].url.replace(/\/$/, '');
             iframe.src = `${nextBase}/embed/${encodeURIComponent(videoId)}?autoplay=1&local=true&hl=es`;
             App.toast(`Cambiado a ${invInstances[invCycleIdx].name}`);
-          } else {
-            serverRetries = 0;
-            rotateToNextServer(true);
+          } else if (isRealWebOrigin) {
+            usingNoCookie = true;
+            iframe.src = ytNoCookieUrl;
+            retryBtn.textContent = '🔄 Usar Invidious';
           }
         });
         stage.appendChild(retryBtn);
 
         const badge = document.getElementById('watch-stream-badge');
-        if (badge) badge.textContent = `Reproductor Invidious Sin Anuncios`;
+        if (badge) badge.textContent = usingNoCookie ? 'Reproductor Compatible Activo' : 'Reproductor Invidious Sin Anuncios';
       }
 
       function populateQualityMenu(info) {
