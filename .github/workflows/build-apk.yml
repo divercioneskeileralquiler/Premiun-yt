@@ -89,7 +89,6 @@ jobs:
               y0 = center_y - bh // 2
               x1 = x0 + bar_w
               y1 = center_y + bh // 2
-              # Gradient from WhatsApp green to electric cyan
               mix = i / (len(bars) - 1)
               cr = int(37 * (1 - mix) + 0 * mix)
               cg = int(211 * (1 - mix) + 229 * mix)
@@ -1022,6 +1021,7 @@ jobs:
           import androidx.media3.effect.BitmapOverlay
           import androidx.media3.effect.OverlayEffect
           import androidx.media3.effect.Presentation
+          import androidx.media3.effect.TextureOverlay
           import androidx.media3.exoplayer.ExoPlayer
           import androidx.media3.transformer.Composition
           import androidx.media3.transformer.EditedMediaItem
@@ -1032,6 +1032,7 @@ jobs:
           import androidx.media3.transformer.Transformer
           import androidx.media3.ui.PlayerView
           import com.google.android.material.button.MaterialButton
+          import com.google.common.collect.ImmutableList
           import java.io.File
           import java.io.FileInputStream
           import java.io.FileOutputStream
@@ -1349,7 +1350,6 @@ jobs:
                   val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                   val canvas = Canvas(bmp)
 
-                  // Frame cutout effect for video overlays
                   if (!forStaticSticker && shapeMode != ShapeMode.SQUARE) {
                       val framePaint = Paint(Paint.ANTI_ALIAS_FLAG)
                       framePaint.color = Color.parseColor("#0A1014")
@@ -1374,7 +1374,6 @@ jobs:
                       }
                   }
 
-                  // Audio wave badge if audio is active
                   val hasAudio = !rbAudioMute.isChecked && (mediaType == MediaType.VIDEO || selectedAudioFile != null)
                   if (cbAudioBadge.isChecked && hasAudio) {
                       val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1391,7 +1390,6 @@ jobs:
                       }
                   }
 
-                  // Sticker text with thick outline
                   val text = etStickerText.text.toString().trim()
                   if (text.isNotEmpty()) {
                       val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1427,13 +1425,11 @@ jobs:
                       return
                   }
 
-                  // Static photo WITHOUT audio -> direct WebP WhatsApp Sticker Pack!
                   if (mediaType == MediaType.PHOTO && rbAudioMute.isChecked) {
                       exportStaticPhotoSticker()
                       return
                   }
 
-                  // Video OR Photo + Audio -> real 512x512 MP4 via Media3 Transformer
                   exportVideoOrAudioSticker()
               }
 
@@ -1472,7 +1468,7 @@ jobs:
                   val overlayBmp = buildOverlayBitmap(forStaticSticker = false)
                   val videoEffects: List<Effect> = listOf(
                       Presentation.createForWidthAndHeight(512, 512, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP),
-                      OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(overlayBmp)))
+                      OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(overlayBmp)))
                   )
 
                   val useCustomAudio = rbAudioCustom.isChecked && selectedAudioFile != null
@@ -1637,3 +1633,4 @@ jobs:
         with:
           name: StickerStudio-Audio-Pro-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+  
