@@ -1,0 +1,1639 @@
+name: Build StickerStudio Audio Pro APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create project directories
+        run: |
+          mkdir -p app/src/main/java/com/stickerstudio/audiopro
+          mkdir -p app/src/main/res/layout
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/xml
+          mkdir -p app/src/main/res/mipmap-mdpi
+          mkdir -p app/src/main/res/mipmap-hdpi
+          mkdir -p app/src/main/res/mipmap-xhdpi
+          mkdir -p app/src/main/res/mipmap-xxhdpi
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+
+      - name: Generate HD App Icon (StickerStudio Audio Pro)
+        run: |
+          python3 -m pip install --quiet pillow
+          cat << 'EOF' > generate_icon.py
+          from PIL import Image, ImageDraw, ImageFilter
+          import math, os
+
+          size = 1024
+          img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+          draw = ImageDraw.Draw(img)
+
+          # Dark studio gradient background
+          for y in range(size):
+              t = y / size
+              r = int(10 + (18 - 10) * t)
+              g = int(18 + (34 - 18) * t)
+              b = int(24 + (44 - 24) * t)
+              draw.line([(0, y), (size, y)], fill=(r, g, b, 255))
+
+          # Subtle radial glow behind sticker
+          glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+          gdraw = ImageDraw.Draw(glow)
+          gdraw.ellipse((150, 150, 874, 874), fill=(37, 211, 102, 75))
+          gdraw.ellipse((260, 260, 764, 764), fill=(0, 229, 255, 65))
+          glow = glow.filter(ImageFilter.GaussianBlur(90))
+          img = Image.alpha_composite(img, glow)
+          draw = ImageDraw.Draw(img)
+
+          # Rounded sticker body with peeled corner look
+          margin = 175
+          card = [margin, margin, size - margin, size - margin]
+          draw.rounded_rectangle(card, radius=150, fill=(20, 32, 40, 255), outline=(37, 211, 102, 255), width=22)
+
+          # Inner accent ring
+          inner = [margin + 36, margin + 36, size - margin - 36, size - margin - 36]
+          draw.rounded_rectangle(inner, radius=120, outline=(0, 229, 255, 110), width=6)
+
+          # Audio waveform bars inside the sticker
+          bars = [0.28, 0.55, 0.85, 0.45, 1.0, 0.65, 0.35]
+          bar_w = 46
+          gap = 26
+          total_w = len(bars) * bar_w + (len(bars) - 1) * gap
+          start_x = (size - total_w) // 2
+          center_y = size // 2 - 10
+          max_h = 330
+
+          for i, h_ratio in enumerate(bars):
+              bh = int(max_h * h_ratio)
+              x0 = start_x + i * (bar_w + gap)
+              y0 = center_y - bh // 2
+              x1 = x0 + bar_w
+              y1 = center_y + bh // 2
+              # Gradient from WhatsApp green to electric cyan
+              mix = i / (len(bars) - 1)
+              cr = int(37 * (1 - mix) + 0 * mix)
+              cg = int(211 * (1 - mix) + 229 * mix)
+              cb = int(102 * (1 - mix) + 255 * mix)
+              draw.rounded_rectangle([x0, y0, x1, y1], radius=23, fill=(cr, cg, cb, 255))
+
+          # Peeled sticker corner fold (bottom right)
+          fold_r = 165
+          fx1 = size - margin
+          fy1 = size - margin
+          draw.polygon([(fx1 - fold_r, fy1), (fx1, fy1 - fold_r), (fx1, fy1)], fill=(14, 24, 30, 255))
+          draw.polygon([(fx1 - fold_r, fy1), (fx1, fy1 - fold_r), (fx1 - fold_r + 35, fy1 - fold_r + 35)], fill=(37, 211, 102, 255))
+
+          # Top-right glowing audio spark dot
+          draw.ellipse((745, 215, 815, 285), fill=(0, 229, 255, 255))
+          draw.ellipse((762, 232, 798, 268), fill=(255, 255, 255, 255))
+
+          # Mask for round icon
+          round_mask = Image.new("L", (size, size), 0)
+          ImageDraw.Draw(round_mask).ellipse((0, 0, size, size), fill=255)
+          round_img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+          round_img.paste(img, (0, 0), round_mask)
+
+          # Rounded square mask for standard launcher icon
+          sq_mask = Image.new("L", (size, size), 0)
+          ImageDraw.Draw(sq_mask).rounded_rectangle((0, 0, size, size), radius=210, fill=255)
+          sq_img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+          sq_img.paste(img, (0, 0), sq_mask)
+
+          densities = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in densities.items():
+              sq_img.resize((px, px), Image.LANCZOS).save(f"app/src/main/res/{folder}/ic_launcher.png")
+              round_img.resize((px, px), Image.LANCZOS).save(f"app/src/main/res/{folder}/ic_launcher_round.png")
+          print("Icons generated successfully.")
+          EOF
+          python3 generate_icon.py
+
+      - name: Generate Gradle configuration
+        run: |
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "StickerStudioAudioPro"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.enableJetifier=true
+          kotlin.code.style=official
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.stickerstudio.audiopro"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.stickerstudio.audiopro"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+                  manifestPlaceholders["stickerAuthority"] = "com.stickerstudio.audiopro.stickercontentprovider"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+                  freeCompilerArgs += listOf("-opt-in=androidx.media3.common.util.UnstableApi")
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+              implementation("androidx.media3:media3-transformer:1.4.1")
+              implementation("androidx.media3:media3-effect:1.4.1")
+              implementation("androidx.media3:media3-common:1.4.1")
+              implementation("androidx.media3:media3-exoplayer:1.4.1")
+              implementation("androidx.media3:media3-ui:1.4.1")
+              implementation("com.google.guava:guava:32.1.3-android")
+          }
+          EOF
+
+      - name: Generate AndroidManifest and XML resources
+        run: |
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+              <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
+              <queries>
+                  <package android:name="com.whatsapp" />
+                  <package android:name="com.whatsapp.w4b" />
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:label="StickerStudio Audio Pro"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.StickerStudio">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="video/*" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="image/*" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="audio/*" />
+                      </intent-filter>
+                  </activity>
+
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+
+                  <provider
+                      android:name=".StickerContentProvider"
+                      android:authorities="${stickerAuthority}"
+                      android:enabled="true"
+                      android:exported="true" />
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="cache" path="." />
+              <files-path name="files" path="." />
+              <external-path name="external" path="." />
+          </paths>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/styles.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.StickerStudio" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+                  <item name="colorPrimary">#25D366</item>
+                  <item name="colorPrimaryVariant">#128C7E</item>
+                  <item name="colorSecondary">#00E5FF</item>
+                  <item name="android:statusBarColor">#0A1014</item>
+                  <item name="android:navigationBarColor">#0A1014</item>
+                  <item name="android:windowBackground">#0A1014</item>
+              </style>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_card.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#131E26" />
+              <corners android:radius="18dp" />
+              <stroke android:width="1dp" android:color="#223442" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_canvas.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#0D151B" />
+              <corners android:radius="20dp" />
+              <stroke android:width="2dp" android:color="#25D366" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="#0A1014"
+              android:fillViewport="true">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="16dp">
+
+                  <!-- Header -->
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal"
+                      android:paddingBottom="12dp">
+
+                      <ImageView
+                          android:layout_width="42dp"
+                          android:layout_height="42dp"
+                          android:src="@mipmap/ic_launcher" />
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_weight="1"
+                          android:orientation="vertical"
+                          android:paddingStart="12dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="StickerStudio Audio Pro"
+                              android:textColor="#FFFFFF"
+                              android:textSize="19sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvSubtitle"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="Videos, fotos y notas de voz a WhatsApp"
+                              android:textColor="#8FA6B5"
+                              android:textSize="12sp" />
+                      </LinearLayout>
+                  </LinearLayout>
+
+                  <!-- 512x512 Square Preview Canvas -->
+                  <FrameLayout
+                      android:id="@+id/previewContainer"
+                      android:layout_width="280dp"
+                      android:layout_height="280dp"
+                      android:layout_gravity="center_horizontal"
+                      android:background="@drawable/bg_canvas"
+                      android:clipChildren="true"
+                      android:clipToOutline="true"
+                      android:padding="4dp">
+
+                      <androidx.media3.ui.PlayerView
+                          android:id="@+id/playerView"
+                          android:layout_width="match_parent"
+                          android:layout_height="match_parent"
+                          android:visibility="gone"
+                          app:resize_mode="zoom"
+                          app:use_controller="false" />
+
+                      <ImageView
+                          android:id="@+id/ivPhotoPreview"
+                          android:layout_width="match_parent"
+                          android:layout_height="match_parent"
+                          android:scaleType="centerCrop"
+                          android:visibility="gone" />
+
+                      <TextView
+                          android:id="@+id/tvEmptyHint"
+                          android:layout_width="match_parent"
+                          android:layout_height="match_parent"
+                          android:gravity="center"
+                          android:padding="20dp"
+                          android:text="Sube un VIDEO o una FOTO\npara crear tu sticker 512×512"
+                          android:textColor="#7E96A6"
+                          android:textSize="14sp" />
+
+                      <ImageView
+                          android:id="@+id/ivOverlayPreview"
+                          android:layout_width="match_parent"
+                          android:layout_height="match_parent"
+                          android:scaleType="fitXY" />
+                  </FrameLayout>
+
+                  <!-- Media Picker Buttons -->
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="14dp"
+                      android:orientation="horizontal">
+
+                      <com.google.android.material.button.MaterialButton
+                          android:id="@+id/btnPickVideo"
+                          android:layout_width="0dp"
+                          android:layout_height="48dp"
+                          android:layout_weight="1"
+                          android:layout_marginEnd="6dp"
+                          android:text="Video"
+                          android:textAllCaps="false"
+                          android:textColor="#0A1014"
+                          android:textStyle="bold"
+                          app:backgroundTint="#25D366"
+                          app:cornerRadius="12dp" />
+
+                      <com.google.android.material.button.MaterialButton
+                          android:id="@+id/btnPickPhoto"
+                          android:layout_width="0dp"
+                          android:layout_height="48dp"
+                          android:layout_weight="1"
+                          android:layout_marginHorizontal="3dp"
+                          android:text="Foto"
+                          android:textAllCaps="false"
+                          android:textColor="#0A1014"
+                          android:textStyle="bold"
+                          app:backgroundTint="#00E5FF"
+                          app:cornerRadius="12dp" />
+
+                      <com.google.android.material.button.MaterialButton
+                          android:id="@+id/btnPickAudio"
+                          android:layout_width="0dp"
+                          android:layout_height="48dp"
+                          android:layout_weight="1"
+                          android:layout_marginStart="6dp"
+                          android:text="Audio WA"
+                          android:textAllCaps="false"
+                          android:textColor="#FFFFFF"
+                          android:textStyle="bold"
+                          app:backgroundTint="#1E303D"
+                          app:cornerRadius="12dp"
+                          app:strokeColor="#25D366"
+                          app:strokeWidth="1dp" />
+                  </LinearLayout>
+
+                  <TextView
+                      android:id="@+id/tvMediaInfo"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="6dp"
+                      android:gravity="center"
+                      android:text="Sin archivo seleccionado"
+                      android:textColor="#9BB2C2"
+                      android:textSize="12sp" />
+
+                  <!-- Audio Mode Card -->
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="12dp"
+                      android:background="@drawable/bg_card"
+                      android:orientation="vertical"
+                      android:padding="14dp">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Audio del Sticker"
+                          android:textColor="#FFFFFF"
+                          android:textSize="14sp"
+                          android:textStyle="bold" />
+
+                      <RadioGroup
+                          android:id="@+id/rgAudioMode"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="6dp"
+                          android:orientation="horizontal">
+
+                          <RadioButton
+                              android:id="@+id/rbAudioOriginal"
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:checked="true"
+                              android:text="Con audio"
+                              android:textColor="#D8E6F0"
+                              android:textSize="12sp"
+                              app:buttonTint="#25D366" />
+
+                          <RadioButton
+                              android:id="@+id/rbAudioMute"
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:text="Sin audio"
+                              android:textColor="#D8E6F0"
+                              android:textSize="12sp"
+                              app:buttonTint="#25D366" />
+
+                          <RadioButton
+                              android:id="@+id/rbAudioCustom"
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:text="Nota de voz"
+                              android:textColor="#D8E6F0"
+                              android:textSize="12sp"
+                              app:buttonTint="#00E5FF" />
+                      </RadioGroup>
+
+                      <TextView
+                          android:id="@+id/tvAudioName"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:text="Audio externo: Ninguno (puedes compartir una nota desde WhatsApp)"
+                          android:textColor="#7E96A6"
+                          android:textSize="11sp" />
+                  </LinearLayout>
+
+                  <!-- Duration & Trim Card -->
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="10dp"
+                      android:background="@drawable/bg_card"
+                      android:orientation="vertical"
+                      android:padding="14dp">
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:orientation="horizontal">
+
+                          <TextView
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:text="Recorte y Duración"
+                              android:textColor="#FFFFFF"
+                              android:textSize="14sp"
+                              android:textStyle="bold" />
+
+                          <TextView
+                              android:id="@+id/tvTrimSummary"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="Inicio: 0.0s | Duración: 5.0s"
+                              android:textColor="#25D366"
+                              android:textSize="12sp"
+                              android:textStyle="bold" />
+                      </LinearLayout>
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="8dp"
+                          android:text="Punto de inicio (segundos)"
+                          android:textColor="#8FA6B5"
+                          android:textSize="11sp" />
+
+                      <SeekBar
+                          android:id="@+id/sbStart"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:max="300"
+                          android:progress="0"
+                          android:progressTint="#25D366"
+                          android:thumbTint="#25D366" />
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="6dp"
+                          android:text="Duración del sticker (1s a 10s)"
+                          android:textColor="#8FA6B5"
+                          android:textSize="11sp" />
+
+                      <SeekBar
+                          android:id="@+id/sbDuration"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:max="90"
+                          android:progress="40"
+                          android:progressTint="#00E5FF"
+                          android:thumbTint="#00E5FF" />
+                  </LinearLayout>
+
+                  <!-- Text & Shape Editor Card -->
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="10dp"
+                      android:background="@drawable/bg_card"
+                      android:orientation="vertical"
+                      android:padding="14dp">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="Texto, Forma y Estilo"
+                          android:textColor="#FFFFFF"
+                          android:textSize="14sp"
+                          android:textStyle="bold" />
+
+                      <EditText
+                          android:id="@+id/etStickerText"
+                          android:layout_width="match_parent"
+                          android:layout_height="44dp"
+                          android:layout_marginTop="8dp"
+                          android:background="#0D151B"
+                          android:hint="Escribe texto o emojis para el sticker..."
+                          android:paddingHorizontal="12dp"
+                          android:singleLine="true"
+                          android:textColor="#FFFFFF"
+                          android:textColorHint="#617888"
+                          android:textSize="14sp" />
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="10dp"
+                          android:orientation="horizontal">
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnShapeSquare"
+                              style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                              android:layout_width="0dp"
+                              android:layout_height="38dp"
+                              android:layout_weight="1"
+                              android:layout_marginEnd="4dp"
+                              android:text="Cuadro"
+                              android:textAllCaps="false"
+                              android:textColor="#FFFFFF"
+                              android:textSize="11sp"
+                              app:strokeColor="#25D366" />
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnShapeRound"
+                              style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                              android:layout_width="0dp"
+                              android:layout_height="38dp"
+                              android:layout_weight="1"
+                              android:layout_marginHorizontal="2dp"
+                              android:text="Borde"
+                              android:textAllCaps="false"
+                              android:textColor="#FFFFFF"
+                              android:textSize="11sp"
+                              app:strokeColor="#25D366" />
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnShapeCircle"
+                              style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                              android:layout_width="0dp"
+                              android:layout_height="38dp"
+                              android:layout_weight="1"
+                              android:layout_marginStart="4dp"
+                              android:text="Círculo"
+                              android:textAllCaps="false"
+                              android:textColor="#FFFFFF"
+                              android:textSize="11sp"
+                              app:strokeColor="#25D366" />
+                      </LinearLayout>
+
+                      <CheckBox
+                          android:id="@+id/cbAudioBadge"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="6dp"
+                          android:checked="true"
+                          android:text="Mostrar ícono de onda de sonido si lleva audio"
+                          android:textColor="#B8CAD6"
+                          android:textSize="12sp"
+                          app:buttonTint="#25D366" />
+                  </LinearLayout>
+
+                  <!-- Progress & Export Actions -->
+                  <ProgressBar
+                      android:id="@+id/progressBar"
+                      style="?android:attr/progressBarStyleHorizontal"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="12dp"
+                      android:indeterminate="true"
+                      android:visibility="gone" />
+
+                  <TextView
+                      android:id="@+id/tvStatus"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="6dp"
+                      android:gravity="center"
+                      android:text=""
+                      android:textColor="#00E5FF"
+                      android:textSize="12sp" />
+
+                  <com.google.android.material.button.MaterialButton
+                      android:id="@+id/btnExportSticker"
+                      android:layout_width="match_parent"
+                      android:layout_height="54dp"
+                      android:layout_marginTop="10dp"
+                      android:text="CREAR Y ENVIAR A WHATSAPP"
+                      android:textColor="#0A1014"
+                      android:textSize="15sp"
+                      android:textStyle="bold"
+                      app:backgroundTint="#25D366"
+                      app:cornerRadius="14dp" />
+
+                  <com.google.android.material.button.MaterialButton
+                      android:id="@+id/btnAddPackToWa"
+                      style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                      android:layout_width="match_parent"
+                      android:layout_height="46dp"
+                      android:layout_marginTop="8dp"
+                      android:layout_marginBottom="20dp"
+                      android:text="Enviar Pack de Fotos directo a WhatsApp"
+                      android:textAllCaps="false"
+                      android:textColor="#00E5FF"
+                      app:cornerRadius="12dp"
+                      app:strokeColor="#00E5FF" />
+
+              </LinearLayout>
+          </ScrollView>
+          EOF
+
+      - name: Generate Kotlin source code
+        run: |
+          cat << 'EOF' > app/src/main/java/com/stickerstudio/audiopro/StickerPackManager.kt
+          package com.stickerstudio.audiopro
+
+          import android.content.Context
+          import android.graphics.*
+          import android.os.Build
+          import java.io.ByteArrayOutputStream
+          import java.io.File
+          import java.io.FileOutputStream
+
+          object StickerPackManager {
+              const val PACK_ID = "stickerstudio_audio_pro_pack_1"
+              const val PACK_NAME = "StickerStudio Audio Pro"
+              const val PACK_PUBLISHER = "StickerStudio"
+              const val TRAY_ICON_NAME = "tray_icon.png"
+
+              fun getPackDir(context: Context): File {
+                  val dir = File(context.filesDir, "stickers/$PACK_ID")
+                  if (!dir.exists()) dir.mkdirs()
+                  return dir
+              }
+
+              fun ensureBasePack(context: Context) {
+                  val dir = getPackDir(context)
+                  val tray = File(dir, TRAY_ICON_NAME)
+                  if (!tray.exists()) {
+                      val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                      val c = Canvas(bmp)
+                      val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                      p.color = Color.parseColor("#132028")
+                      c.drawRoundRect(RectF(4f, 4f, 92f, 92f), 24f, 24f, p)
+                      p.color = Color.parseColor("#25D366")
+                      val heights = intArrayOf(22, 42, 60, 38, 52)
+                      heights.forEachIndexed { i, h ->
+                          val x = 18f + i * 13f
+                          c.drawRoundRect(RectF(x, 48f - h / 2f, x + 8f, 48f + h / 2f), 4f, 4f, p)
+                      }
+                      FileOutputStream(tray).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                  }
+
+                  val existing = listStickers(context)
+                  if (existing.size < 3) {
+                      val labels = listOf("AUDIO PRO", "STICKER", "LISTO!")
+                      for (i in existing.size until 3) {
+                          val bmp = createPlaceholderSticker(labels[i % labels.size])
+                          saveWebpSticker(context, bmp, "starter_$i.webp")
+                      }
+                  }
+              }
+
+              private fun createPlaceholderSticker(label: String): Bitmap {
+                  val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+                  val c = Canvas(bmp)
+                  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                  p.color = Color.parseColor("#132028")
+                  c.drawRoundRect(RectF(36f, 36f, 476f, 476f), 90f, 90f, p)
+                  p.style = Paint.Style.STROKE
+                  p.strokeWidth = 14f
+                  p.color = Color.parseColor("#25D366")
+                  c.drawRoundRect(RectF(36f, 36f, 476f, 476f), 90f, 90f, p)
+
+                  p.style = Paint.Style.FILL
+                  p.color = Color.WHITE
+                  p.textSize = 62f
+                  p.typeface = Typeface.DEFAULT_BOLD
+                  p.textAlign = Paint.Align.CENTER
+                  c.drawText(label, 256f, 278f, p)
+                  return bmp
+              }
+
+              fun listStickers(context: Context): List<File> {
+                  val dir = getPackDir(context)
+                  return dir.listFiles { f -> f.isFile && f.name.endsWith(".webp") }
+                      ?.sortedByDescending { it.lastModified() }
+                      ?.take(30)
+                      ?: emptyList()
+              }
+
+              fun saveWebpSticker(context: Context, bitmap: Bitmap, customName: String? = null): File {
+                  val dir = getPackDir(context)
+                  val scaled = if (bitmap.width == 512 && bitmap.height == 512) {
+                      bitmap
+                  } else {
+                      Bitmap.createScaledBitmap(bitmap, 512, 512, true)
+                  }
+                  val name = customName ?: "stk_${System.currentTimeMillis()}.webp"
+                  val outFile = File(dir, name)
+
+                  val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      Bitmap.CompressFormat.WEBP_LOSSY
+                  } else {
+                      @Suppress("DEPRECATION")
+                      Bitmap.CompressFormat.WEBP
+                  }
+
+                  var quality = 90
+                  var bytes: ByteArray
+                  do {
+                      val baos = ByteArrayOutputStream()
+                      scaled.compress(format, quality, baos)
+                      bytes = baos.toByteArray()
+                      quality -= 10
+                  } while (bytes.size > 95 * 1024 && quality >= 20)
+
+                  FileOutputStream(outFile).use { it.write(bytes) }
+                  return outFile
+              }
+
+              fun getVersion(context: Context): String {
+                  val prefs = context.getSharedPreferences("sticker_pack_prefs", Context.MODE_PRIVATE)
+                  return prefs.getInt("version", 1).toString()
+              }
+
+              fun bumpVersion(context: Context) {
+                  val prefs = context.getSharedPreferences("sticker_pack_prefs", Context.MODE_PRIVATE)
+                  val next = prefs.getInt("version", 1) + 1
+                  prefs.edit().putInt("version", next).apply()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/stickerstudio/audiopro/StickerContentProvider.kt
+          package com.stickerstudio.audiopro
+
+          import android.content.ContentProvider
+          import android.content.ContentValues
+          import android.content.UriMatcher
+          import android.content.res.AssetFileDescriptor
+          import android.database.Cursor
+          import android.database.MatrixCursor
+          import android.net.Uri
+          import android.os.ParcelFileDescriptor
+          import java.io.File
+
+          class StickerContentProvider : ContentProvider() {
+
+              companion object {
+                  private const val METADATA_CODE = 1
+                  private const val METADATA_CODE_FOR_SINGLE_PACK = 2
+                  private const val STICKERS_CODE = 3
+                  private const val STICKERS_ASSET_CODE = 4
+              }
+
+              private val matcher = UriMatcher(UriMatcher.NO_MATCH)
+
+              override fun onCreate(): Boolean {
+                  val ctx = context ?: return false
+                  val authority = "${ctx.packageName}.stickercontentprovider"
+                  matcher.addURI(authority, "metadata", METADATA_CODE)
+                  matcher.addURI(authority, "metadata/*", METADATA_CODE_FOR_SINGLE_PACK)
+                  matcher.addURI(authority, "stickers/*", STICKERS_CODE)
+                  matcher.addURI(authority, "stickers_asset/*/*", STICKERS_ASSET_CODE)
+                  StickerPackManager.ensureBasePack(ctx)
+                  return true
+              }
+
+              override fun query(
+                  uri: Uri,
+                  projection: Array<out String>?,
+                  selection: String?,
+                  selectionArgs: Array<out String>?,
+                  sortOrder: String?
+              ): Cursor? {
+                  val ctx = context ?: return null
+                  StickerPackManager.ensureBasePack(ctx)
+                  return when (matcher.match(uri)) {
+                      METADATA_CODE, METADATA_CODE_FOR_SINGLE_PACK -> {
+                          val cols = arrayOf(
+                              "sticker_pack_identifier",
+                              "sticker_pack_name",
+                              "sticker_pack_publisher",
+                              "sticker_pack_icon",
+                              "android_play_store_link",
+                              "ios_app_download_link",
+                              "sticker_pack_publisher_email",
+                              "sticker_pack_publisher_website",
+                              "sticker_pack_privacy_policy_website",
+                              "sticker_pack_license_agreement_website",
+                              "image_data_version",
+                              "whatsapp_will_not_cache_stickers",
+                              "animated_sticker_pack"
+                          )
+                          val cursor = MatrixCursor(cols)
+                          cursor.addRow(
+                              arrayOf(
+                                  StickerPackManager.PACK_ID,
+                                  StickerPackManager.PACK_NAME,
+                                  StickerPackManager.PACK_PUBLISHER,
+                                  StickerPackManager.TRAY_ICON_NAME,
+                                  "", "", "", "", "", "",
+                                  StickerPackManager.getVersion(ctx),
+                                  0,
+                                  0
+                              )
+                          )
+                          cursor
+                      }
+                      STICKERS_CODE -> {
+                          val cursor = MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji"))
+                          val files = StickerPackManager.listStickers(ctx)
+                          files.forEach { file ->
+                              cursor.addRow(arrayOf(file.name, "🎵,🔥"))
+                          }
+                          cursor
+                      }
+                      else -> null
+                  }
+              }
+
+              override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor? {
+                  val ctx = context ?: return null
+                  if (matcher.match(uri) != STICKERS_ASSET_CODE) return null
+                  val segments = uri.pathSegments
+                  if (segments.size < 3) return null
+                  val fileName = segments[2]
+                  val file = File(StickerPackManager.getPackDir(ctx), fileName)
+                  if (!file.exists()) return null
+                  val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                  return AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+              }
+
+              override fun getType(uri: Uri): String {
+                  val ctx = context ?: return "application/octet-stream"
+                  val authority = "${ctx.packageName}.stickercontentprovider"
+                  return when (matcher.match(uri)) {
+                      METADATA_CODE -> "vnd.android.cursor.dir/vnd.$authority.metadata"
+                      METADATA_CODE_FOR_SINGLE_PACK -> "vnd.android.cursor.item/vnd.$authority.metadata"
+                      STICKERS_CODE -> "vnd.android.cursor.dir/vnd.$authority.stickers"
+                      STICKERS_ASSET_CODE -> if (uri.toString().endsWith(".png")) "image/png" else "image/webp"
+                      else -> "application/octet-stream"
+                  }
+              }
+
+              override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+              override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+              override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/stickerstudio/audiopro/MainActivity.kt
+          package com.stickerstudio.audiopro
+
+          import android.content.ContentValues
+          import android.content.Intent
+          import android.graphics.*
+          import android.media.MediaMetadataRetriever
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Environment
+          import android.provider.MediaStore
+          import android.text.Editable
+          import android.text.TextWatcher
+          import android.view.View
+          import android.widget.*
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.FileProvider
+          import androidx.media3.common.Effect
+          import androidx.media3.common.MediaItem
+          import androidx.media3.common.MimeTypes
+          import androidx.media3.common.Player
+          import androidx.media3.common.util.UnstableApi
+          import androidx.media3.effect.BitmapOverlay
+          import androidx.media3.effect.OverlayEffect
+          import androidx.media3.effect.Presentation
+          import androidx.media3.exoplayer.ExoPlayer
+          import androidx.media3.transformer.Composition
+          import androidx.media3.transformer.EditedMediaItem
+          import androidx.media3.transformer.EditedMediaItemSequence
+          import androidx.media3.transformer.Effects
+          import androidx.media3.transformer.ExportException
+          import androidx.media3.transformer.ExportResult
+          import androidx.media3.transformer.Transformer
+          import androidx.media3.ui.PlayerView
+          import com.google.android.material.button.MaterialButton
+          import java.io.File
+          import java.io.FileInputStream
+          import java.io.FileOutputStream
+
+          @UnstableApi
+          class MainActivity : AppCompatActivity() {
+
+              private enum class MediaType { NONE, VIDEO, PHOTO }
+              private enum class ShapeMode { SQUARE, ROUNDED, CIRCLE }
+
+              private lateinit var playerView: PlayerView
+              private lateinit var ivPhotoPreview: ImageView
+              private lateinit var ivOverlayPreview: ImageView
+              private lateinit var tvEmptyHint: TextView
+              private lateinit var tvMediaInfo: TextView
+              private lateinit var tvAudioName: TextView
+              private lateinit var tvTrimSummary: TextView
+              private lateinit var tvStatus: TextView
+              private lateinit var sbStart: SeekBar
+              private lateinit var sbDuration: SeekBar
+              private lateinit var etStickerText: EditText
+              private lateinit var rgAudioMode: RadioGroup
+              private lateinit var rbAudioOriginal: RadioButton
+              private lateinit var rbAudioMute: RadioButton
+              private lateinit var rbAudioCustom: RadioButton
+              private lateinit var cbAudioBadge: CheckBox
+              private lateinit var progressBar: ProgressBar
+              private lateinit var btnExportSticker: MaterialButton
+
+              private var exoPlayer: ExoPlayer? = null
+              private var mediaType = MediaType.NONE
+              private var shapeMode = ShapeMode.ROUNDED
+              private var selectedMediaFile: File? = null
+              private var selectedPhotoBitmap: Bitmap? = null
+              private var selectedAudioFile: File? = null
+              private var sourceDurationMs: Long = 10_000L
+              private var startMs: Long = 0L
+              private var durationMs: Long = 5_000L
+
+              private val pickVideoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                  uri?.let { loadVideo(it) }
+              }
+
+              private val pickPhotoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                  uri?.let { loadPhoto(it) }
+              }
+
+              private val pickAudioLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                  uri?.let { loadAudio(it) }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+                  StickerPackManager.ensureBasePack(this)
+                  bindViews()
+                  setupListeners()
+                  handleIncomingShare(intent)
+                  refreshOverlayPreview()
+              }
+
+              override fun onNewIntent(intent: Intent) {
+                  super.onNewIntent(intent)
+                  handleIncomingShare(intent)
+              }
+
+              private fun bindViews() {
+                  playerView = findViewById(R.id.playerView)
+                  ivPhotoPreview = findViewById(R.id.ivPhotoPreview)
+                  ivOverlayPreview = findViewById(R.id.ivOverlayPreview)
+                  tvEmptyHint = findViewById(R.id.tvEmptyHint)
+                  tvMediaInfo = findViewById(R.id.tvMediaInfo)
+                  tvAudioName = findViewById(R.id.tvAudioName)
+                  tvTrimSummary = findViewById(R.id.tvTrimSummary)
+                  tvStatus = findViewById(R.id.tvStatus)
+                  sbStart = findViewById(R.id.sbStart)
+                  sbDuration = findViewById(R.id.sbDuration)
+                  etStickerText = findViewById(R.id.etStickerText)
+                  rgAudioMode = findViewById(R.id.rgAudioMode)
+                  rbAudioOriginal = findViewById(R.id.rbAudioOriginal)
+                  rbAudioMute = findViewById(R.id.rbAudioMute)
+                  rbAudioCustom = findViewById(R.id.rbAudioCustom)
+                  cbAudioBadge = findViewById(R.id.cbAudioBadge)
+                  progressBar = findViewById(R.id.progressBar)
+                  btnExportSticker = findViewById(R.id.btnExportSticker)
+              }
+
+              private fun setupListeners() {
+                  findViewById<MaterialButton>(R.id.btnPickVideo).setOnClickListener {
+                      pickVideoLauncher.launch("video/*")
+                  }
+                  findViewById<MaterialButton>(R.id.btnPickPhoto).setOnClickListener {
+                      pickPhotoLauncher.launch("image/*")
+                  }
+                  findViewById<MaterialButton>(R.id.btnPickAudio).setOnClickListener {
+                      pickAudioLauncher.launch(arrayOf("audio/*", "application/ogg", "*/*"))
+                  }
+
+                  findViewById<MaterialButton>(R.id.btnShapeSquare).setOnClickListener {
+                      shapeMode = ShapeMode.SQUARE
+                      refreshOverlayPreview()
+                  }
+                  findViewById<MaterialButton>(R.id.btnShapeRound).setOnClickListener {
+                      shapeMode = ShapeMode.ROUNDED
+                      refreshOverlayPreview()
+                  }
+                  findViewById<MaterialButton>(R.id.btnShapeCircle).setOnClickListener {
+                      shapeMode = ShapeMode.CIRCLE
+                      refreshOverlayPreview()
+                  }
+
+                  rgAudioMode.setOnCheckedChangeListener { _, _ ->
+                      exoPlayer?.volume = if (rbAudioMute.isChecked) 0f else 1f
+                      refreshOverlayPreview()
+                  }
+
+                  cbAudioBadge.setOnCheckedChangeListener { _, _ ->
+                      refreshOverlayPreview()
+                  }
+
+                  etStickerText.addTextChangedListener(object : TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                          refreshOverlayPreview()
+                      }
+                      override fun afterTextChanged(s: Editable?) {}
+                  })
+
+                  sbStart.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                          startMs = progress * 100L
+                          updateTrimText()
+                          if (fromUser) exoPlayer?.seekTo(startMs)
+                      }
+                      override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                      override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                  })
+
+                  sbDuration.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                          durationMs = 1000L + progress * 100L
+                          updateTrimText()
+                      }
+                      override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                      override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                  })
+
+                  btnExportSticker.setOnClickListener { exportSticker() }
+
+                  findViewById<MaterialButton>(R.id.btnAddPackToWa).setOnClickListener {
+                      sendPackToWhatsApp()
+                  }
+              }
+
+              private fun handleIncomingShare(intent: Intent?) {
+                  if (intent?.action != Intent.ACTION_SEND) return
+                  val type = intent.type ?: return
+                  @Suppress("DEPRECATION")
+                  val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+                  when {
+                      type.startsWith("video/") -> loadVideo(uri)
+                      type.startsWith("image/") -> loadPhoto(uri)
+                      type.startsWith("audio/") || type.contains("ogg") || type.contains("opus") -> loadAudio(uri)
+                  }
+              }
+
+              private fun copyUriToCache(uri: Uri, fileName: String): File {
+                  val outFile = File(cacheDir, fileName)
+                  contentResolver.openInputStream(uri)?.use { input ->
+                      FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                  }
+                  return outFile
+              }
+
+              private fun loadVideo(uri: Uri) {
+                  try {
+                      val file = copyUriToCache(uri, "input_video.mp4")
+                      selectedMediaFile = file
+                      selectedPhotoBitmap = null
+                      mediaType = MediaType.VIDEO
+
+                      val retriever = MediaMetadataRetriever()
+                      retriever.setDataSource(file.absolutePath)
+                      val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 6000L
+                      retriever.release()
+                      sourceDurationMs = dur.coerceAtLeast(1000L)
+
+                      val maxStartSecTenths = ((sourceDurationMs - 1000L).coerceAtLeast(0L) / 100L).toInt()
+                      sbStart.max = maxStartSecTenths.coerceAtLeast(1)
+                      sbStart.progress = 0
+                      startMs = 0L
+
+                      val defaultDur = sourceDurationMs.coerceIn(1000L, 6000L)
+                      durationMs = defaultDur
+                      sbDuration.progress = ((defaultDur - 1000L) / 100L).toInt().coerceIn(0, 90)
+                      updateTrimText()
+
+                      tvEmptyHint.visibility = View.GONE
+                      ivPhotoPreview.visibility = View.GONE
+                      playerView.visibility = View.VISIBLE
+                      tvMediaInfo.text = "Video cargado (${String.format("%.1f", sourceDurationMs / 1000f)}s)"
+
+                      setupPlayer(Uri.fromFile(file))
+                      refreshOverlayPreview()
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Error al cargar video: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun loadPhoto(uri: Uri) {
+                  try {
+                      val rawFile = copyUriToCache(uri, "input_photo_raw")
+                      val decoded = BitmapFactory.decodeFile(rawFile.absolutePath)
+                          ?: throw IllegalArgumentException("No se pudo leer la imagen")
+                      val squareBmp = centerCropSquare(decoded, 512)
+                      val pngFile = File(cacheDir, "input_photo.png")
+                      FileOutputStream(pngFile).use { squareBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+                      selectedPhotoBitmap = squareBmp
+                      selectedMediaFile = pngFile
+                      mediaType = MediaType.PHOTO
+
+                      releasePlayer()
+                      playerView.visibility = View.GONE
+                      tvEmptyHint.visibility = View.GONE
+                      ivPhotoPreview.visibility = View.VISIBLE
+                      ivPhotoPreview.setImageBitmap(squareBmp)
+
+                      if (selectedAudioFile != null) {
+                          rbAudioCustom.isChecked = true
+                      } else {
+                          rbAudioMute.isChecked = true
+                      }
+
+                      tvMediaInfo.text = "Foto 512×512 lista (agrega audio si la quieres con sonido)"
+                      refreshOverlayPreview()
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Error al cargar foto: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun loadAudio(uri: Uri) {
+                  try {
+                      val ext = detectAudioExtension(uri)
+                      val file = copyUriToCache(uri, "input_audio.$ext")
+                      selectedAudioFile = file
+                      rbAudioCustom.isChecked = true
+
+                      var durText = ""
+                      try {
+                          val retriever = MediaMetadataRetriever()
+                          retriever.setDataSource(file.absolutePath)
+                          val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                          retriever.release()
+                          if (dur != null && dur > 500L) {
+                              durText = " (${String.format("%.1f", dur / 1000f)}s)"
+                              if (mediaType == MediaType.PHOTO) {
+                                  durationMs = dur.coerceIn(1000L, 10_000L)
+                                  sbDuration.progress = ((durationMs - 1000L) / 100L).toInt().coerceIn(0, 90)
+                                  updateTrimText()
+                              }
+                          }
+                      } catch (_: Exception) {}
+
+                      tvAudioName.text = "Audio cargado: nota de voz / audio$durText"
+                      refreshOverlayPreview()
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Error al cargar audio: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun detectAudioExtension(uri: Uri): String {
+                  val mime = contentResolver.getType(uri)?.lowercase() ?: ""
+                  val str = uri.toString().lowercase()
+                  return when {
+                      mime.contains("ogg") || mime.contains("opus") || str.endsWith(".opus") || str.endsWith(".ogg") -> "ogg"
+                      mime.contains("mp4") || mime.contains("m4a") || str.endsWith(".m4a") -> "m4a"
+                      mime.contains("mpeg") || str.endsWith(".mp3") -> "mp3"
+                      mime.contains("wav") || str.endsWith(".wav") -> "wav"
+                      else -> "ogg"
+                  }
+              }
+
+              private fun setupPlayer(uri: Uri) {
+                  releasePlayer()
+                  val player = ExoPlayer.Builder(this).build()
+                  exoPlayer = player
+                  playerView.player = player
+                  player.setMediaItem(MediaItem.fromUri(uri))
+                  player.repeatMode = Player.REPEAT_MODE_ONE
+                  player.volume = if (rbAudioMute.isChecked) 0f else 1f
+                  player.prepare()
+                  player.play()
+              }
+
+              private fun releasePlayer() {
+                  exoPlayer?.release()
+                  exoPlayer = null
+              }
+
+              private fun updateTrimText() {
+                  tvTrimSummary.text = "Inicio: ${String.format("%.1f", startMs / 1000f)}s | Duración: ${String.format("%.1f", durationMs / 1000f)}s"
+              }
+
+              private fun centerCropSquare(src: Bitmap, targetSize: Int): Bitmap {
+                  val side = minOf(src.width, src.height)
+                  val x = (src.width - side) / 2
+                  val y = (src.height - side) / 2
+                  val cropped = Bitmap.createBitmap(src, x, y, side, side)
+                  return Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+              }
+
+              private fun buildOverlayBitmap(forStaticSticker: Boolean): Bitmap {
+                  val size = 512
+                  val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                  val canvas = Canvas(bmp)
+
+                  // Frame cutout effect for video overlays
+                  if (!forStaticSticker && shapeMode != ShapeMode.SQUARE) {
+                      val framePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                      framePaint.color = Color.parseColor("#0A1014")
+                      val path = Path()
+                      path.addRect(0f, 0f, size.toFloat(), size.toFloat(), Path.Direction.CW)
+                      if (shapeMode == ShapeMode.ROUNDED) {
+                          path.addRoundRect(RectF(12f, 12f, 500f, 500f), 90f, 90f, Path.Direction.CCW)
+                      } else {
+                          path.addCircle(256f, 256f, 244f, Path.Direction.CCW)
+                      }
+                      canvas.drawPath(path, framePaint)
+
+                      val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                          style = Paint.Style.STROKE
+                          strokeWidth = 8f
+                          color = Color.parseColor("#25D366")
+                      }
+                      if (shapeMode == ShapeMode.ROUNDED) {
+                          canvas.drawRoundRect(RectF(12f, 12f, 500f, 500f), 90f, 90f, borderPaint)
+                      } else {
+                          canvas.drawCircle(256f, 256f, 244f, borderPaint)
+                      }
+                  }
+
+                  // Audio wave badge if audio is active
+                  val hasAudio = !rbAudioMute.isChecked && (mediaType == MediaType.VIDEO || selectedAudioFile != null)
+                  if (cbAudioBadge.isChecked && hasAudio) {
+                      val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                          color = Color.argb(190, 10, 16, 20)
+                      }
+                      canvas.drawRoundRect(RectF(365f, 24f, 488f, 84f), 30f, 30f, bgPaint)
+                      val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                          color = Color.parseColor("#25D366")
+                      }
+                      val bars = intArrayOf(14, 28, 40, 22, 34, 18)
+                      bars.forEachIndexed { idx, h ->
+                          val bx = 385f + idx * 14f
+                          canvas.drawRoundRect(RectF(bx, 54f - h / 2f, bx + 8f, 54f + h / 2f), 4f, 4f, barPaint)
+                      }
+                  }
+
+                  // Sticker text with thick outline
+                  val text = etStickerText.text.toString().trim()
+                  if (text.isNotEmpty()) {
+                      val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                          textSize = 54f
+                          typeface = Typeface.DEFAULT_BOLD
+                          textAlign = Paint.Align.CENTER
+                      }
+                      val strokePaint = Paint(textPaint).apply {
+                          style = Paint.Style.STROKE
+                          strokeWidth = 14f
+                          strokeJoin = Paint.Join.ROUND
+                          color = Color.BLACK
+                      }
+                      textPaint.color = Color.WHITE
+                      canvas.drawText(text, 256f, 456f, strokePaint)
+                      canvas.drawText(text, 256f, 456f, textPaint)
+                  }
+
+                  return bmp
+              }
+
+              private fun refreshOverlayPreview() {
+                  ivOverlayPreview.setImageBitmap(buildOverlayBitmap(forStaticSticker = false))
+              }
+
+              private fun exportSticker() {
+                  if (mediaType == MediaType.NONE || selectedMediaFile == null) {
+                      Toast.makeText(this, "Primero sube un video o una foto", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  if (rbAudioCustom.isChecked && selectedAudioFile == null) {
+                      Toast.makeText(this, "Selecciona una nota de voz o cambia el modo de audio", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+
+                  // Static photo WITHOUT audio -> direct WebP WhatsApp Sticker Pack!
+                  if (mediaType == MediaType.PHOTO && rbAudioMute.isChecked) {
+                      exportStaticPhotoSticker()
+                      return
+                  }
+
+                  // Video OR Photo + Audio -> real 512x512 MP4 via Media3 Transformer
+                  exportVideoOrAudioSticker()
+              }
+
+              private fun exportStaticPhotoSticker() {
+                  val base = selectedPhotoBitmap ?: return
+                  val finalBmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+                  val canvas = Canvas(finalBmp)
+
+                  val maskPath = Path()
+                  when (shapeMode) {
+                      ShapeMode.SQUARE -> maskPath.addRect(0f, 0f, 512f, 512f, Path.Direction.CW)
+                      ShapeMode.ROUNDED -> maskPath.addRoundRect(RectF(0f, 0f, 512f, 512f), 90f, 90f, Path.Direction.CW)
+                      ShapeMode.CIRCLE -> maskPath.addCircle(256f, 256f, 256f, Path.Direction.CW)
+                  }
+                  canvas.save()
+                  canvas.clipPath(maskPath)
+                  canvas.drawBitmap(base, 0f, 0f, null)
+                  canvas.restore()
+
+                  val overlay = buildOverlayBitmap(forStaticSticker = true)
+                  canvas.drawBitmap(overlay, 0f, 0f, null)
+
+                  StickerPackManager.saveWebpSticker(this, finalBmp)
+                  StickerPackManager.bumpVersion(this)
+                  tvStatus.text = "Sticker WebP guardado en tu pack. Abriendo WhatsApp..."
+                  sendPackToWhatsApp()
+              }
+
+              private fun exportVideoOrAudioSticker() {
+                  setBusy(true, "Renderizando sticker 512×512 con audio...")
+                  releasePlayer()
+
+                  val outFile = File(cacheDir, "StickerAudio_${System.currentTimeMillis()}.mp4")
+                  if (outFile.exists()) outFile.delete()
+
+                  val overlayBmp = buildOverlayBitmap(forStaticSticker = false)
+                  val videoEffects: List<Effect> = listOf(
+                      Presentation.createForWidthAndHeight(512, 512, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP),
+                      OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(overlayBmp)))
+                  )
+
+                  val useCustomAudio = rbAudioCustom.isChecked && selectedAudioFile != null
+                  val isMuted = rbAudioMute.isChecked
+
+                  val visualEditedItem: EditedMediaItem = if (mediaType == MediaType.PHOTO) {
+                      val photoItem = MediaItem.Builder()
+                          .setUri(Uri.fromFile(selectedMediaFile!!))
+                          .setMimeType(MimeTypes.IMAGE_PNG)
+                          .setImageDurationMs(durationMs)
+                          .build()
+                      EditedMediaItem.Builder(photoItem)
+                          .setDurationUs(durationMs * 1000L)
+                          .setFrameRate(30)
+                          .setEffects(Effects(emptyList(), videoEffects))
+                          .build()
+                  } else {
+                      val endMs = (startMs + durationMs).coerceAtMost(sourceDurationMs)
+                      val safeStart = startMs.coerceAtMost((endMs - 500L).coerceAtLeast(0L))
+                      val clipConfig = MediaItem.ClippingConfiguration.Builder()
+                          .setStartPositionMs(safeStart)
+                          .setEndPositionMs(endMs)
+                          .build()
+                      val videoItem = MediaItem.Builder()
+                          .setUri(Uri.fromFile(selectedMediaFile!!))
+                          .setClippingConfiguration(clipConfig)
+                          .build()
+                      EditedMediaItem.Builder(videoItem)
+                          .setRemoveAudio(isMuted || useCustomAudio)
+                          .setEffects(Effects(emptyList(), videoEffects))
+                          .build()
+                  }
+
+                  val sequences = mutableListOf(EditedMediaItemSequence(listOf(visualEditedItem)))
+
+                  if (useCustomAudio && selectedAudioFile != null) {
+                      val audioClip = MediaItem.ClippingConfiguration.Builder()
+                          .setStartPositionMs(0L)
+                          .setEndPositionMs(durationMs)
+                          .build()
+                      val audioItem = MediaItem.Builder()
+                          .setUri(Uri.fromFile(selectedAudioFile!!))
+                          .setClippingConfiguration(audioClip)
+                          .build()
+                      val audioEdited = EditedMediaItem.Builder(audioItem)
+                          .setRemoveVideo(true)
+                          .build()
+                      sequences.add(EditedMediaItemSequence(listOf(audioEdited)))
+                  }
+
+                  val composition = Composition.Builder(sequences).build()
+
+                  val transformer = Transformer.Builder(this)
+                      .setVideoMimeType(MimeTypes.VIDEO_H264)
+                      .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                      .addListener(object : Transformer.Listener {
+                          override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                              val galleryUri = saveMp4ToGallery(outFile)
+                              runOnUiThread {
+                                  setBusy(false, "Listo! Guardado en Movies/StickerStudioAudioPro (aparece de primero en WhatsApp).")
+                                  shareMp4ToWhatsApp(outFile, galleryUri)
+                              }
+                          }
+
+                          override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                              runOnUiThread {
+                                  setBusy(false, "Error al exportar: ${exportException.message}")
+                                  Toast.makeText(this@MainActivity, "Error: ${exportException.message}", Toast.LENGTH_LONG).show()
+                              }
+                          }
+                      })
+                      .build()
+
+                  transformer.start(composition, outFile.absolutePath)
+              }
+
+              private fun saveMp4ToGallery(sourceFile: File): Uri? {
+                  return try {
+                      val fileName = "StickerAudio_${System.currentTimeMillis()}.mp4"
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          val values = ContentValues().apply {
+                              put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                              put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                              put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StickerStudioAudioPro")
+                          }
+                          val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                          if (uri != null) {
+                              contentResolver.openOutputStream(uri)?.use { out ->
+                                  FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+                              }
+                          }
+                          uri
+                      } else {
+                          val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "StickerStudioAudioPro")
+                          if (!dir.exists()) dir.mkdirs()
+                          val dest = File(dir, fileName)
+                          sourceFile.copyTo(dest, overwrite = true)
+                          Uri.fromFile(dest)
+                      }
+                  } catch (_: Exception) {
+                      null
+                  }
+              }
+
+              private fun shareMp4ToWhatsApp(file: File, galleryUri: Uri?) {
+                  val shareUri = galleryUri ?: FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+                  val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                      type = "video/mp4"
+                      putExtra(Intent.EXTRA_STREAM, shareUri)
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                  }
+                  Toast.makeText(
+                      this,
+                      "Guardado en Galería. En WhatsApp toca Stickers > Crear para volverlo sticker con audio.",
+                      Toast.LENGTH_LONG
+                  ).show()
+                  startActivity(Intent.createChooser(shareIntent, "Enviar a WhatsApp"))
+              }
+
+              private fun sendPackToWhatsApp() {
+                  StickerPackManager.ensureBasePack(this)
+                  val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK").apply {
+                      putExtra("sticker_pack_id", StickerPackManager.PACK_ID)
+                      putExtra("sticker_pack_authority", "${packageName}.stickercontentprovider")
+                      putExtra("sticker_pack_name", StickerPackManager.PACK_NAME)
+                  }
+                  val pm = packageManager
+                  val targets = listOf("com.whatsapp", "com.whatsapp.w4b")
+                  for (pkg in targets) {
+                      intent.setPackage(pkg)
+                      if (intent.resolveActivity(pm) != null) {
+                          startActivity(intent)
+                          return
+                      }
+                  }
+                  intent.setPackage(null)
+                  try {
+                      startActivity(Intent.createChooser(intent, "Agregar pack a WhatsApp"))
+                  } catch (_: Exception) {
+                      Toast.makeText(this, "No se detectó WhatsApp instalado.", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun setBusy(busy: Boolean, message: String) {
+                  progressBar.visibility = if (busy) View.VISIBLE else View.GONE
+                  btnExportSticker.isEnabled = !busy
+                  tvStatus.text = message
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  releasePlayer()
+              }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload StickerStudio Audio Pro APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: StickerStudio-Audio-Pro-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
